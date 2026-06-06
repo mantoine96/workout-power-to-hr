@@ -54,12 +54,77 @@
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
         workout-core = craneLib.buildPackage (commonArgs // { inherit cargoArtifacts; });
+
+        # Source for the web build. crane's `cleanCargoSource` strips non-Rust
+        # assets (html/css/scss/ico), which Trunk needs, so we build a tailored
+        # source that keeps those alongside the cargo sources.
+        webSrc = pkgs.lib.cleanSourceWith {
+          src = ./.;
+          filter =
+            path: type:
+            (builtins.match ".*\\.(html|css|scss|ico)$" path != null)
+            || (craneLib.filterCargoSources path type);
+          name = "web-source";
+        };
+
+        # Wasm dependency artifacts, kept separate (distinct `pname`) from the
+        # native core artifacts so the two don't collide in the store.
+        webCargoArtifacts = craneLib.buildDepsOnly {
+          pname = "workout-web-deps";
+          version = "0.1.0";
+          src = webSrc;
+          strictDeps = true;
+          doCheck = false;
+          CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+          cargoExtraArgs = "--package workout-web";
+        };
+
+        # Build the static site. `publicUrl` is the asset base path; "/" for
+        # root hosting, or e.g. "/workout-hr-to-watts/" for a GitHub Pages
+        # project site. Override at the call site, e.g.:
+        #   nix build --expr '(builtins.getFlake (toString ./.)).legacyPackages.${builtins.currentSystem}'
+        # or simply build the exposed `packages.web` (root) below. For a
+        # subpath, evaluate `mkWeb "/workout-hr-to-watts/"`.
+        mkWeb =
+          publicUrl:
+          craneLib.buildTrunkPackage {
+            pname = "workout-web";
+            version = "0.1.0";
+            src = webSrc;
+            cargoArtifacts = webCargoArtifacts;
+            strictDeps = true;
+            CARGO_BUILD_TARGET = "wasm32-unknown-unknown";
+            cargoExtraArgs = "--package workout-web";
+            # Trunk expects the current directory to be the crate to compile,
+            # so we descend into the web crate and use a crate-relative index.
+            preBuild = ''
+              cd crates/web
+            '';
+            postBuild = ''
+              mv ./dist ../..
+              cd ../..
+            '';
+            trunkIndexPath = "index.html";
+            trunkExtraBuildArgs = "--public-url ${publicUrl}";
+            # Must match the locked `wasm-bindgen = "=0.2.121"` crate.
+            wasm-bindgen-cli = pkgs.wasm-bindgen-cli;
+            # `wasm-opt` for release size optimization.
+            nativeBuildInputs = [ pkgs.binaryen ];
+          };
+
+        workout-web = mkWeb "/";
+        # Example: a GitHub Pages project-site build carrying the repo prefix.
+        #   nix build .#web-pages
+        workout-web-pages = mkWeb "/workout-hr-to-watts/";
       in
       {
         packages.default = workout-core;
+        packages.web = workout-web;
+        packages.web-pages = workout-web-pages;
 
         checks = {
           inherit workout-core;
+          web = workout-web;
 
           clippy = craneLib.cargoClippy (
             commonArgs
