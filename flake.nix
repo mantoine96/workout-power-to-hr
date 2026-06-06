@@ -40,9 +40,15 @@
 
         craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
+        # Native build/checks are scoped to the core crate; the wasm-only web
+        # crate (`workout-web`) is built separately via Trunk (see the `web`
+        # package, added in the web packaging step).
         commonArgs = {
+          pname = "workout-core";
+          version = "0.1.0";
           src = craneLib.cleanCargoSource ./.;
           strictDeps = true;
+          cargoExtraArgs = "--package workout-core";
         };
 
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
@@ -70,6 +76,13 @@
           checks = self.checks.${system};
           packages = with pkgs; [
             cargo-nextest
+            # Web (wasm) toolchain. `wasm-bindgen-cli` is pinned by nixpkgs to
+            # 0.2.121, matched by the `wasm-bindgen = "=0.2.121"` crate pin so
+            # Trunk uses this CLI instead of downloading another version.
+            trunk
+            wasm-bindgen-cli
+            binaryen
+            leptosfmt
           ];
         };
       }

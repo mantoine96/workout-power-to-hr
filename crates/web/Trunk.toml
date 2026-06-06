@@ -1,0 +1,8 @@
+# Trunk build configuration.
+#
+# `public_url` (asset base path) is intentionally left at the default "/" here
+# and overridden at build time for subpath hosting, e.g.:
+#   trunk build --public-url /workout-hr-to-watts/
+#   TRUNK_BUILD_PUBLIC_URL=/workout-hr-to-watts/ trunk build
+[build]
+target = "index.html"
