@@ -1,0 +1,14 @@
+[package]
+name = "workout-core"
+version = "0.1.0"
+description = "Convert structured power-targeted FIT workouts to heart-rate targets."
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+fitparser = "0.9"
+serde = { version = "1", features = ["derive"] }
+thiserror = "2"
+
+[dev-dependencies]
