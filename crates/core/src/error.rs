@@ -17,6 +17,10 @@ pub enum Error {
     #[error("failed to encode FIT file: {0}")]
     FitEncode(String),
 
+    /// The input could not be parsed as a Zwift `.zwo` workout.
+    #[error("failed to parse ZWO file: {0}")]
+    ZwoParse(String),
+
     /// The athlete profile is missing or has out-of-range values.
     #[error("invalid athlete profile: {0}")]
     InvalidProfile(String),

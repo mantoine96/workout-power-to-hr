@@ -6,6 +6,7 @@
 
 pub mod read;
 pub mod write;
+pub mod zwo;
 mod fit_encode;
 
 /// Power in watts.

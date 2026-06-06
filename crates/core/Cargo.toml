@@ -8,6 +8,7 @@ repository.workspace = true
 
 [dependencies]
 fitparser = "0.11"
+roxmltree = "0.20"
 serde = { version = "1", features = ["derive"] }
 thiserror = "2"
 
