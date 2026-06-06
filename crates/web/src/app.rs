@@ -98,9 +98,9 @@ pub fn App() -> impl IntoView {
             <header>
                 <h1>"Workout power → HR"</h1>
                 <p class="subtitle">
-                    "Convert a power-targeted structured FIT workout into heart-rate targets "
-                    "tailored to your athlete profile. Everything runs in your browser — "
-                    "no files are uploaded."
+                    "Convert a power-targeted structured workout (.fit or Zwift .zwo) into "
+                    "heart-rate targets tailored to your athlete profile. Everything runs in "
+                    "your browser — no files are uploaded."
                 </p>
             </header>
 
@@ -109,8 +109,8 @@ pub fn App() -> impl IntoView {
             <section class="upload">
                 <h2>"Workout file"</h2>
                 <label class="file-label">
-                    <span>"Choose a .fit workout"</span>
-                    <input type="file" accept=".fit" on:change=on_file_change />
+                    <span>"Choose a .fit or .zwo workout"</span>
+                    <input type="file" accept=".fit,.zwo" on:change=on_file_change />
                 </label>
             </section>
 

@@ -7,6 +7,7 @@ use web_sys::{Blob, HtmlAnchorElement, Url};
 use workout_core::athlete::AthleteProfile;
 use workout_core::convert::{convert_workout, ConversionReport};
 use workout_core::workout::read::read_workout;
+use workout_core::workout::zwo::read_zwo;
 use workout_core::workout::Workout;
 
 /// Number of seconds between the Unix epoch (1970-01-01) and the FIT epoch
@@ -36,9 +37,28 @@ pub fn run_pipeline(
     bytes: &[u8],
     profile: &AthleteProfile,
 ) -> Result<(Workout, ConversionReport), String> {
-    let workout = read_workout(bytes).map_err(|e| e.to_string())?;
+    let workout = parse_workout(bytes, profile.ftp_w)?;
     let report = convert_workout(&workout, &profile.anchored_model());
     Ok((workout, report))
+}
+
+/// Parse the uploaded file into a [`Workout`], auto-detecting Zwift `.zwo`
+/// (XML, power as a fraction of FTP) versus a binary `.fit` workout.
+fn parse_workout(bytes: &[u8], ftp_w: u16) -> Result<Workout, String> {
+    if looks_like_zwo(bytes) {
+        let xml = std::str::from_utf8(bytes).map_err(|_| "ZWO file is not valid UTF-8".to_string())?;
+        read_zwo(xml, ftp_w).map_err(|e| e.to_string())
+    } else {
+        read_workout(bytes).map_err(|e| e.to_string())
+    }
+}
+
+/// Heuristic: a `.zwo` is XML whose root is `<workout_file>`; a `.fit` is binary.
+fn looks_like_zwo(bytes: &[u8]) -> bool {
+    let head = &bytes[..bytes.len().min(512)];
+    let text = String::from_utf8_lossy(head);
+    let trimmed = text.trim_start_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
+    trimmed.starts_with('<') && text.contains("workout_file")
 }
 
 /// Build a `Blob` from raw bytes, create an object URL, and click a synthetic
