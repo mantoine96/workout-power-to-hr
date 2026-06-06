@@ -40,13 +40,24 @@
 
         craneLib = (crane.mkLib pkgs).overrideToolchain rustToolchain;
 
+        # Source for native (core) builds: cargo sources plus the test fixtures
+        # (.zwo / .fit) that the core tests embed via include_str!/include_bytes!
+        # (crane's cleanCargoSource would otherwise strip them).
+        coreSrc = pkgs.lib.cleanSourceWith {
+          src = ./.;
+          filter =
+            path: type:
+            (builtins.match ".*\\.(zwo|fit)$" path != null) || (craneLib.filterCargoSources path type);
+          name = "core-source";
+        };
+
         # Native build/checks are scoped to the core crate; the wasm-only web
         # crate (`workout-web`) is built separately via Trunk (see the `web`
         # package, added in the web packaging step).
         commonArgs = {
           pname = "workout-core";
           version = "0.1.0";
-          src = craneLib.cleanCargoSource ./.;
+          src = coreSrc;
           strictDeps = true;
           cargoExtraArgs = "--package workout-core";
         };
