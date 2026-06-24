@@ -91,11 +91,11 @@
         };
 
         # Build the static site. `publicUrl` is the asset base path; "/" for
-        # root hosting, or e.g. "/workout-hr-to-watts/" for a GitHub Pages
+        # root hosting, or e.g. "/workout-power-to-hr/" for a GitHub Pages
         # project site. Override at the call site, e.g.:
         #   nix build --expr '(builtins.getFlake (toString ./.)).legacyPackages.${builtins.currentSystem}'
         # or simply build the exposed `packages.web` (root) below. For a
-        # subpath, evaluate `mkWeb "/workout-hr-to-watts/"`.
+        # subpath, evaluate `mkWeb "/workout-power-to-hr/"`.
         mkWeb =
           publicUrl:
           craneLib.buildTrunkPackage {
@@ -126,7 +126,7 @@
         workout-web = mkWeb "/";
         # Example: a GitHub Pages project-site build carrying the repo prefix.
         #   nix build .#web-pages
-        workout-web-pages = mkWeb "/workout-hr-to-watts/";
+        workout-web-pages = mkWeb "/workout-power-to-hr/";
       in
       {
         packages.default = workout-core;
