@@ -51,9 +51,9 @@
           name = "core-source";
         };
 
-        # Native build/checks are scoped to the core crate; the wasm-only web
-        # crate (`workout-web`) is built separately via Trunk (see the `web`
-        # package, added in the web packaging step).
+        # Native build/checks cover the core library plus the CLI binary. The
+        # wasm-only web crate (`workout-web`) is built separately via Trunk
+        # (see the `web` package, added in the web packaging step).
         commonArgs = {
           pname = "workout-core";
           version = "0.1.0";
@@ -65,6 +65,15 @@
         cargoArtifacts = craneLib.buildDepsOnly commonArgs;
 
         workout-core = craneLib.buildPackage (commonArgs // { inherit cargoArtifacts; });
+
+        # CLI binary (`workout`) — depends on `workout-core` and shares its
+        # dependency cache (`cargoArtifacts`) so we don't rebuild the world.
+        cliArgs = commonArgs // {
+          pname = "workout-cli";
+          cargoExtraArgs = "--package workout-cli";
+        };
+
+        workout-cli = craneLib.buildPackage (cliArgs // { inherit cargoArtifacts; });
 
         # Source for the web build. crane's `cleanCargoSource` strips non-Rust
         # assets (html/css/scss/ico), which Trunk needs, so we build a tailored
@@ -130,22 +139,31 @@
       in
       {
         packages.default = workout-core;
+        packages.cli = workout-cli;
         packages.web = workout-web;
         packages.web-pages = workout-web-pages;
 
         checks = {
-          inherit workout-core;
+          inherit workout-core workout-cli;
           web = workout-web;
 
           clippy = craneLib.cargoClippy (
             commonArgs
             // {
               inherit cargoArtifacts;
+              # Lint the whole native workspace (core + cli) in one pass.
+              cargoExtraArgs = "--workspace --exclude workout-web";
               cargoClippyExtraArgs = "--all-targets -- --deny warnings";
             }
           );
 
-          test = craneLib.cargoNextest (commonArgs // { inherit cargoArtifacts; });
+          test = craneLib.cargoNextest (
+            commonArgs
+            // {
+              inherit cargoArtifacts;
+              cargoExtraArgs = "--workspace --exclude workout-web";
+            }
+          );
         };
 
         devShells.default = craneLib.devShell {

@@ -6,6 +6,7 @@
 //! extension.
 
 pub mod athlete;
+pub mod build;
 pub mod convert;
 pub mod error;
 pub mod model;
