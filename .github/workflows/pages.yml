@@ -1,0 +1,49 @@
+name: Deploy to GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+# Allow only one in-flight Pages deploy; cancel older queued runs but let an
+# in-progress deploy finish so the live site is never left half-published.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: DeterminateSystems/nix-installer-action@main
+
+      - name: Build static site
+        run: nix build .#web-pages --print-build-logs
+
+      - name: Stage site for upload
+        # `result` is a read-only symlink into the Nix store; upload-pages-artifact
+        # needs a writable directory it can tar up, so copy out of the store.
+        run: |
+          mkdir --parents site
+          cp --recursive --dereference --no-preserve=mode,ownership result/. site/
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
