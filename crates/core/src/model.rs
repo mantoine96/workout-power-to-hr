@@ -11,12 +11,23 @@
 use crate::athlete::AthleteProfile;
 use crate::workout::Bpm;
 
-/// The estimated heart-rate target for a given power, with reliability flags.
+/// The estimated heart-rate target for a given power.
+///
+/// `bpm` is the model's point estimate; `low`/`high` bracket it with a
+/// confidence band that captures unmodeled effects (anchor uncertainty,
+/// cardiac drift, day-to-day variability). All three values are rounded
+/// integers and clamped to `[fc_min, fc_max]`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HrEstimate {
-    /// Estimated target heart rate, in bpm.
+    /// Point estimate, in bpm.
     pub bpm: Bpm,
-    /// True if the value was clamped to the `[FCmin, FCmax]` range.
+    /// Lower bound of the target band, in bpm.
+    pub low: Bpm,
+    /// Upper bound of the target band, in bpm.
+    pub high: Bpm,
+    /// True if the **point estimate** was clamped to `[FCmin, FCmax]`. The
+    /// band edges may clamp independently at very low/high intensity — that
+    /// is structurally normal and does not flip this flag.
     pub clamped: bool,
     /// False when the estimate is in the HR-saturation region (W > FTP) and
     /// should be treated as approximate.
@@ -29,17 +40,61 @@ pub trait PowerToHrModel {
     fn target_hr(&self, watts: f64) -> HrEstimate;
 }
 
+/// Half-width, in bpm, of the confidence band around the point estimate.
+///
+/// The point estimate `hr ≈ fc_min + (lthr - fc_min) · (W/FTP)` has two
+/// dominant unmodeled error sources:
+///
+/// 1. **Floor (~3 bpm)** — irreducible day-to-day variability, cardiac drift,
+///    and HR sensor noise, present even at rest.
+/// 2. **Anchor uncertainty propagated through the linear model** — `dhr/dlthr
+///    = W/FTP`, so a ~5 bpm uncertainty in LTHR contributes up to ~5 bpm at
+///    FTP and scales linearly with intensity. We encode this as `0.04 · HRR ·
+///    min(W/FTP, 1)` ≈ 5–6 bpm at FTP for a typical HRR ≈ 140.
+///
+/// Above FTP the linear model itself breaks down (HR decouples / saturates),
+/// so add another `max(2, 0.03 · HRR)` bpm of slop on top.
+fn band_half_width_bpm(watts: f64, fc_min: f64, fc_max: f64, ftp: f64) -> f64 {
+    let hrr = (fc_max - fc_min).max(0.0);
+    let intensity = (watts / ftp).clamp(0.0, 1.0);
+    let base = 3.0_f64.max(0.04 * hrr * intensity);
+    if watts > ftp {
+        base + 2.0_f64.max(0.03 * hrr)
+    } else {
+        base
+    }
+}
+
 /// Turn a raw, unclamped HR value into an [`HrEstimate`], applying the shared
-/// clamping / reliability / rounding rules used by both models.
+/// band / clamping / reliability / rounding rules used by both models.
 ///
 /// `supra_threshold` is the model-specific HR-saturation condition (typically
 /// `watts > ftp`).
-fn finish(raw_hr: f64, fc_min: f64, fc_max: f64, supra_threshold: bool) -> HrEstimate {
+fn finish(
+    raw_hr: f64,
+    watts: f64,
+    fc_min: f64,
+    fc_max: f64,
+    ftp: f64,
+    supra_threshold: bool,
+) -> HrEstimate {
+    let half = band_half_width_bpm(watts, fc_min, fc_max, ftp);
+    let raw_low = raw_hr - half;
+    let raw_high = raw_hr + half;
+
     let clamped_hr = raw_hr.clamp(fc_min, fc_max);
+    let clamped_low = raw_low.clamp(fc_min, fc_max);
+    let clamped_high = raw_high.clamp(fc_min, fc_max);
+    // Only flag clamping of the point estimate — band edges touching the
+    // physiological bounds is structurally normal at the extremes of the
+    // power range and does not indicate an unreliable prescription.
     let clamped = clamped_hr != raw_hr;
     let reliable = !supra_threshold && !clamped;
+
     HrEstimate {
         bpm: clamped_hr.round() as Bpm,
+        low: clamped_low.round() as Bpm,
+        high: clamped_high.round() as Bpm,
         clamped,
         reliable,
     }
@@ -82,7 +137,14 @@ impl LthrAnchoredLinear {
 impl PowerToHrModel for LthrAnchoredLinear {
     fn target_hr(&self, watts: f64) -> HrEstimate {
         let raw_hr = self.fc_min + (self.lthr - self.fc_min) * (watts / self.ftp);
-        finish(raw_hr, self.fc_min, self.fc_max, watts > self.ftp)
+        finish(
+            raw_hr,
+            watts,
+            self.fc_min,
+            self.fc_max,
+            self.ftp,
+            watts > self.ftp,
+        )
     }
 }
 
@@ -132,7 +194,14 @@ impl RawKarvonenK {
 impl PowerToHrModel for RawKarvonenK {
     fn target_hr(&self, watts: f64) -> HrEstimate {
         let raw_hr = self.fc_min + (self.fc_max - self.fc_min) * (watts / self.ftp) * self.k;
-        finish(raw_hr, self.fc_min, self.fc_max, watts > self.ftp)
+        finish(
+            raw_hr,
+            watts,
+            self.fc_min,
+            self.fc_max,
+            self.ftp,
+            watts > self.ftp,
+        )
     }
 }
 
@@ -172,6 +241,7 @@ mod tests {
         let m = LthrAnchoredLinear::from_profile(&profile());
         let est = m.target_hr(10_000.0);
         assert_eq!(est.bpm, 190);
+        assert_eq!(est.high, 190);
         assert!(est.clamped);
         assert!(!est.reliable);
     }
@@ -181,7 +251,11 @@ mod tests {
         let m = LthrAnchoredLinear::from_profile(&profile());
         let est = m.target_hr(0.0);
         assert_eq!(est.bpm, 50);
-        // 0W maps exactly to fc_min, so no clamping occurs.
+        // 0W: point estimate sits exactly on fc_min (no clamping of the
+        // point), but the band's lower half is below fc_min so the `low` edge
+        // gets clamped to fc_min — that is normal and does not flip flags.
+        assert_eq!(est.low, 50);
+        assert!(est.high > est.bpm, "band has a non-zero upper half");
         assert!(!est.clamped);
         assert!(est.reliable);
     }
@@ -189,11 +263,52 @@ mod tests {
     #[test]
     fn anchored_reliability_around_threshold() {
         let m = LthrAnchoredLinear::from_profile(&profile());
+        // 200W: well within the linear region, band entirely inside
+        // [fc_min, fc_max], reliable.
         assert!(m.target_hr(200.0).reliable, "sub-threshold should be reliable");
+        // At FTP the upper band edge reaches lthr+~6 = 176, still well below
+        // fc_max=190, so no clamping and reliable=true.
         assert!(m.target_hr(250.0).reliable, "at threshold should be reliable");
         assert!(
             !m.target_hr(260.0).reliable,
             "supra-threshold should be unreliable"
+        );
+    }
+
+    #[test]
+    fn band_widens_with_intensity() {
+        let m = LthrAnchoredLinear::from_profile(&profile());
+        // HRR = 140, so 0.04 * 140 = 5.6 bpm/FTP slope, floor 3 bpm.
+        let easy = m.target_hr(60.0);
+        let hard = m.target_hr(250.0);
+
+        let easy_width = easy.high - easy.low;
+        let hard_width = hard.high - hard.low;
+        assert!(
+            hard_width > easy_width,
+            "band at FTP ({hard_width}) should be wider than easy spin ({easy_width})"
+        );
+        // At FTP we expect ±5-6 bpm → 10-12 bpm total.
+        assert!(
+            (10..=12).contains(&hard_width),
+            "band at FTP was {hard_width} bpm, expected 10-12"
+        );
+        // At 60W (~24% FTP) the slope term is below the floor of 3 bpm.
+        assert_eq!(easy_width, 6);
+    }
+
+    #[test]
+    fn band_widens_further_above_ftp() {
+        let m = LthrAnchoredLinear::from_profile(&profile());
+        // 110% FTP: model unreliable; band gets an extra max(2, 0.03 * HRR).
+        // For HRR=140 that's max(2, 4.2) ≈ 4 bpm on top of the at-FTP band.
+        let at_ftp = m.target_hr(250.0);
+        let supra = m.target_hr(275.0);
+        let supra_half = (supra.high - supra.low) / 2;
+        let ftp_half = (at_ftp.high - at_ftp.low) / 2;
+        assert!(
+            supra_half >= ftp_half + 3,
+            "supra-threshold band ({supra_half} half-width) should add ≥3 bpm on top of at-FTP ({ftp_half})"
         );
     }
 

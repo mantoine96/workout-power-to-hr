@@ -32,8 +32,10 @@ pub fn convert_workout(workout: &Workout, model: &impl PowerToHrModel) -> Conver
                 let low_est = model.target_hr(f64::from(low));
                 let high_est = model.target_hr(f64::from(high));
 
-                let hr_low = low_est.bpm.min(high_est.bpm);
-                let hr_high = low_est.bpm.max(high_est.bpm);
+                // The model returns a confidence band per power point. For a
+                // power range, take the outer envelope of both ends' bands.
+                let hr_low = low_est.low.min(high_est.low);
+                let hr_high = low_est.high.max(high_est.high);
 
                 let approximate = !low_est.reliable
                     || !high_est.reliable
@@ -117,14 +119,21 @@ mod tests {
 
         let report = convert_workout(&workout, &model);
 
+        // The output range is the outer envelope of the per-end confidence
+        // bands: low = (0 W band low) clamped at fc_min, high = (FTP band
+        // high) which sits a few bpm above lthr.
         match report.workout.steps[0].target {
             Target::HeartRate(Range { low, high }) => {
                 assert_eq!(low, 50);
-                assert_eq!(high, 170);
+                assert!(
+                    (172..=178).contains(&high),
+                    "high was {high}, expected ~lthr+5"
+                );
             }
             other => panic!("expected HeartRate target, got {other:?}"),
         }
-        // 0..=250 W is within range, so no flags.
+        // Point estimates at 0..=250W are inside [fc_min, fc_max] and at/below
+        // FTP, so no flags.
         assert!(report.flags.is_empty());
     }
 
