@@ -9,7 +9,7 @@ use workout_core::convert::ConversionReport;
 use workout_core::workout::write::write_workout;
 use workout_core::workout::Workout;
 
-use crate::components::{load_profile, ProfileForm, ResultsTable};
+use crate::components::{load_profile, CreateWorkout, ProfileForm, ResultsTable};
 use crate::integration::{fit_now, read_file_bytes, run_pipeline, trigger_download};
 
 /// Outcome of a successful conversion, kept in app state.
@@ -17,6 +17,13 @@ use crate::integration::{fit_now, read_file_bytes, run_pipeline, trigger_downloa
 struct Conversion {
     original: Workout,
     report: ConversionReport,
+}
+
+/// Which top-level view the user is in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Convert,
+    Create,
 }
 
 /// Derive a download filename from the (optional) original workout name.
@@ -38,6 +45,47 @@ fn download_name(original: &Workout) -> String {
 #[component]
 pub fn App() -> impl IntoView {
     let profile = RwSignal::new(load_profile());
+    let mode = RwSignal::new(Mode::Convert);
+
+    view! {
+        <main>
+            <header>
+                <h1>"Workout power ↔ HR"</h1>
+                <p class="subtitle">
+                    "Convert power-targeted workouts to heart-rate targets, or build new "
+                    "structured workouts from scratch — all in the browser, nothing uploaded."
+                </p>
+            </header>
+
+            <ProfileForm profile=profile />
+
+            <nav class="tabs" role="tablist">
+                <button
+                    role="tab"
+                    class:active=move || mode.get() == Mode::Convert
+                    on:click=move |_| mode.set(Mode::Convert)
+                >
+                    "Convert"
+                </button>
+                <button
+                    role="tab"
+                    class:active=move || mode.get() == Mode::Create
+                    on:click=move |_| mode.set(Mode::Create)
+                >
+                    "Create"
+                </button>
+            </nav>
+
+            {move || match mode.get() {
+                Mode::Convert => view! { <ConvertView profile=profile /> }.into_any(),
+                Mode::Create => view! { <CreateWorkout profile=profile /> }.into_any(),
+            }}
+        </main>
+    }
+}
+
+#[component]
+fn ConvertView(profile: RwSignal<workout_core::athlete::AthleteProfile>) -> impl IntoView {
     let conversion = RwSignal::new(None::<Conversion>);
     let error = RwSignal::new(None::<String>);
 
@@ -94,49 +142,34 @@ pub fn App() -> impl IntoView {
     };
 
     view! {
-        <main>
-            <header>
-                <h1>"Workout power → HR"</h1>
-                <p class="subtitle">
-                    "Convert a power-targeted structured workout (.fit or Zwift .zwo) into "
-                    "heart-rate targets tailored to your athlete profile. Everything runs in "
-                    "your browser — no files are uploaded."
-                </p>
-            </header>
+        <section class="upload">
+            <h2>"Workout file"</h2>
+            <label class="file-label">
+                <span>"Choose a .fit or .zwo workout"</span>
+                <input type="file" accept=".fit,.zwo" on:change=on_file_change />
+            </label>
+        </section>
 
-            <ProfileForm profile=profile />
+        {move || {
+            error.get().map(|msg| view! { <p class="error banner" role="alert">{msg}</p> })
+        }}
 
-            <section class="upload">
-                <h2>"Workout file"</h2>
-                <label class="file-label">
-                    <span>"Choose a .fit or .zwo workout"</span>
-                    <input type="file" accept=".fit,.zwo" on:change=on_file_change />
-                </label>
-            </section>
-
-            {move || {
-                error
-                    .get()
-                    .map(|msg| view! { <p class="error banner" role="alert">{msg}</p> })
-            }}
-
-            {move || {
-                conversion
-                    .get()
-                    .map(|conv| {
-                        view! {
-                            <ResultsTable
-                                original=conv.original.clone()
-                                report=conv.report.clone()
-                            />
-                            <div class="actions">
-                                <button class="primary" on:click=on_download>
-                                    "Download converted .fit"
-                                </button>
-                            </div>
-                        }
-                    })
-            }}
-        </main>
+        {move || {
+            conversion
+                .get()
+                .map(|conv| {
+                    view! {
+                        <ResultsTable
+                            original=conv.original.clone()
+                            report=conv.report.clone()
+                        />
+                        <div class="actions">
+                            <button class="primary" on:click=on_download>
+                                "Download converted .fit"
+                            </button>
+                        </div>
+                    }
+                })
+        }}
     }
 }
