@@ -48,12 +48,25 @@ the heart-rate reserve, anchored so that `HR(FTP) = LTHR`:
 HR(W) = FCmin + (LTHR − FCmin) · (W / FTP)
 ```
 
-This is the Karvonen heart-rate-reserve formulation with the
-free coefficient `k` fixed by a single physiologically meaningful
-constraint — at threshold power, HR should equal threshold HR.
-That removes the user-tuneable `k` that the literature treats as
-an unknown to calibrate, and replaces it with two numbers the
-athlete usually already has.
+This is the Karvonen heart-rate-reserve (HRR) formulation
+[[Karvonen 1957]](#karvonen-1957) with the free coefficient `k`
+fixed by a single physiologically meaningful constraint — at
+threshold power, HR should equal threshold HR. That removes the
+user-tuneable `k` that the literature treats as an unknown to
+calibrate, and replaces it with two numbers the athlete usually
+already has.
+
+The "use HRR, not raw `%FCmax`" choice is not just convention:
+Swain & Leutholtz showed that `%HRR` tracks `%VO2 reserve` (the
+actual physiological load) almost 1:1, while `%FCmax` does not
+[[Swain & Leutholtz 1997]](#swain-leutholtz-1997). For a model
+that's supposed to approximate the cardiovascular *cost* of a
+power target, HRR is the right axis.
+
+The `LTHR` and `FTP` anchors come from the Allen & Coggan power
+framework [[Allen & Coggan 2019]](#allen-coggan-2019), which is
+the de-facto standard for structured cycling workouts and the
+language those workouts are authored in.
 
 Below FTP the line is a reasonable proxy for the steady-state HR
 response in trained cyclists. Above FTP the assumption breaks
@@ -79,13 +92,19 @@ where `HRR = FCmax − FCmin` is the heart-rate reserve.
 The two terms model the two dominant unmodeled error sources:
 
 1. **Floor (≥ 3 bpm).** Irreducible day-to-day variability,
-   cardiac drift over a long step, sensor noise. Present even at
-   rest, so the band never collapses to a point.
-2. **Anchor uncertainty.** A 5 bpm error in `LTHR` propagates
-   through the linear model with slope `dHR/dLTHR = W/FTP`, so it
-   contributes nothing at zero watts and up to ~5 bpm at FTP.
-   Encoded as `0.04 · HRR · min(W/FTP, 1)`, this is roughly
-   ±5–6 bpm at FTP for a typical HRR ≈ 140.
+   cardiac drift over a long step, sensor noise. Day-to-day HR
+   at a fixed submaximal load typically varies by 3–6 bpm even
+   in well-rested, well-hydrated subjects
+   [[Achten & Jeukendrup 2003]](#achten-jeukendrup-2003).
+   Present even at rest, so the band never collapses to a point.
+2. **Anchor uncertainty.** Field-measured `LTHR` is itself
+   uncertain by several bpm — typical protocol error in a
+   30-min TT–derived value is in the 3–7 bpm range
+   [[Friel 2009]](#friel-2009). A 5 bpm error in `LTHR`
+   propagates through the linear model with slope
+   `dHR/dLTHR = W/FTP`, so it contributes nothing at zero watts
+   and up to ~5 bpm at FTP. Encoded as `0.04 · HRR · min(W/FTP, 1)`,
+   this is roughly ±5–6 bpm at FTP for a typical HRR ≈ 140.
 
 Above FTP, the linear model *itself* is wrong (not just noisy),
 so an additional ≈ 3–4 bpm of slop is added on top.
@@ -128,12 +147,17 @@ The map is most useful in the 30%–100% FTP range. Outside that:
   `floor = 3 bpm` keeps the target from being absurdly tight
   here, but the prescription is still a lower bound, not a
   steady-state prediction.
-- **Cardiac drift.** Long steady steps in the heat drift up
-  several bpm over the step. The model is steady-state; it does
-  not predict drift. Use the band's upper edge as your ceiling.
+- **Cardiac drift.** Long steady steps in the heat drift HR up
+  by 5–10 bpm over 30–60 min at constant power, driven by
+  declining stroke volume as plasma volume falls
+  [[Coyle & González-Alonso 2001]](#coyle-gonzalez-alonso-2001).
+  The model is steady-state; it does not predict drift. Use the
+  band's upper edge as your ceiling for long steps.
 - **Not your day.** Sleep, fuelling, heat, illness all shift the
-  power-HR curve by 5–15 bpm. The band absorbs some of this; if
-  you're consistently outside it on a given day, ride to RPE.
+  power-HR curve by 5–15 bpm
+  [[Achten & Jeukendrup 2003]](#achten-jeukendrup-2003). The
+  band absorbs some of this; if you're consistently outside it
+  on a given day, ride to RPE.
 
 ## The other model: raw Karvonen `k`
 
@@ -152,3 +176,57 @@ to compare alternative parameterisations from the literature.
 
 This model exists for experimentation; the anchored linear model
 is the recommended default and what the web UI uses.
+
+## References
+
+The choices above lean on a handful of well-cited primary
+sources and one practitioner reference. None of them describe
+*this* tool's mapping; they justify the building blocks.
+
+<a id="karvonen-1957"></a>
+**Karvonen, Kentala & Mustala (1957)** — *The effects of
+training on heart rate; a longitudinal study.* Ann Med Exp Biol
+Fenn 35(3):307–315. The original heart-rate-reserve paper. Source
+of the `HR = FCmin + k · (FCmax − FCmin)` form the anchored
+model specialises.
+
+<a id="swain-leutholtz-1997"></a>
+**Swain & Leutholtz (1997)** — *Heart rate reserve is equivalent
+to %VO2 reserve, not to %VO2max.* Med Sci Sports Exerc
+29(3):410–414. <https://doi.org/10.1097/00005768-199703000-00018>.
+The empirical case for using HRR rather than `%FCmax` when
+mapping HR to a metabolic-load axis.
+
+<a id="tanaka-2001"></a>
+**Tanaka, Monahan & Seals (2001)** — *Age-predicted maximal
+heart rate revisited.* J Am Coll Cardiol 37(1):153–156.
+<https://doi.org/10.1016/S0735-1097(00)01054-8>. Why `220 − age`
+has an SEE of ±10–12 bpm and should not be used as an `FCmax`
+input. Proposes `208 − 0.7·age` as a slightly better population
+estimator, but ultimately argues for measured `FCmax`.
+
+<a id="coyle-gonzalez-alonso-2001"></a>
+**Coyle & González-Alonso (2001)** — *Cardiovascular drift
+during prolonged exercise: new perspectives.* Exerc Sport Sci
+Rev 29(2):88–92. The reference for HR drift at constant power
+during long steady efforts.
+
+<a id="achten-jeukendrup-2003"></a>
+**Achten & Jeukendrup (2003)** — *Heart rate monitoring:
+applications and limitations.* Sports Med 33(7):517–538.
+<https://doi.org/10.2165/00007256-200333070-00004>. Survey of
+the day-to-day and within-day sources of HR variability — heat,
+hydration, sleep, caffeine — and the bpm magnitudes attributable
+to each.
+
+<a id="allen-coggan-2019"></a>
+**Allen, Coggan & McGregor (2019)** — *Training and Racing with
+a Power Meter*, 3rd ed. VeloPress. The standard reference for
+FTP, the 20-min test (`FTP ≈ 0.95 · avg-20min-power`), and the
+power-zone framework workouts are authored against.
+
+<a id="friel-2009"></a>
+**Friel (2009)** — *The Cyclist's Training Bible*, 4th ed.
+VeloPress. Source of the field LTHR protocol used in
+[`usage.md`](usage.md): 30-min solo TT, take the average HR of
+the last 20 min.

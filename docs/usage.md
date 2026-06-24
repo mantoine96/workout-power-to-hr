@@ -28,8 +28,10 @@ for the page.
 - **`FTP`.** From a recent 20-min test (subtract 5%), ramp test,
   or your training platform's estimate. Re-test seasonally.
 - **`FCmax`.** From a recent maximal effort. Age-predicted
-  formulas (`220 − age`) are often off by 10+ bpm; prefer a
-  measured value if you have one.
+  formulas (`220 − age`) have a standard error of ±10–12 bpm
+  against measured FCmax — see Tanaka et al. (2001), cited in
+  [`model.md`](model.md#tanaka-2001) — so prefer a measured
+  value if you have one.
 - **`FCmin`.** Your true resting HR, measured first thing in the
   morning before getting out of bed. Not "the lowest number my
   watch ever showed."
