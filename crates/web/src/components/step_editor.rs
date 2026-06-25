@@ -28,6 +28,17 @@ fn list_mut<'a>(
     Some(current)
 }
 
+fn list_at<'a>(steps: &'a [SpecStep], parent: &[usize]) -> Option<&'a [SpecStep]> {
+    let mut current: &[SpecStep] = steps;
+    for &idx in parent {
+        match current.get(idx)? {
+            SpecStep::Repeat { children, .. } => current = children,
+            _ => return None,
+        }
+    }
+    Some(current)
+}
+
 fn at<'a>(steps: &'a [SpecStep], path: &[usize]) -> Option<&'a SpecStep> {
     let (last, rest) = path.split_last()?;
     let mut current: &[SpecStep] = steps;
@@ -86,6 +97,58 @@ pub fn move_at(sig: RwSignal<Vec<SpecStep>>, path: Vec<usize>, delta: i32) {
             if last < list.len() && new_idx < list.len() {
                 list.swap(last, new_idx);
             }
+        }
+    });
+}
+
+/// Pop the step at `path` and push it as the *last* child of its preceding
+/// sibling, which must be a [`SpecStep::Repeat`].
+pub fn fold_into_prev(sig: RwSignal<Vec<SpecStep>>, path: Vec<usize>) {
+    sig.update(|steps| {
+        let Some((&last, rest)) = path.split_last() else {
+            return;
+        };
+        if last == 0 {
+            return;
+        }
+        let Some(list) = list_mut(steps, rest) else {
+            return;
+        };
+        if last >= list.len() {
+            return;
+        }
+        let prev_idx = last - 1;
+        if !matches!(list.get(prev_idx), Some(SpecStep::Repeat { .. })) {
+            return;
+        }
+        let me = list.remove(last);
+        if let Some(SpecStep::Repeat { children, .. }) = list.get_mut(prev_idx) {
+            children.push(me);
+        }
+    });
+}
+
+/// Pop the step at `path` and insert it as the *first* child of its following
+/// sibling, which must be a [`SpecStep::Repeat`].
+pub fn fold_into_next(sig: RwSignal<Vec<SpecStep>>, path: Vec<usize>) {
+    sig.update(|steps| {
+        let Some((&last, rest)) = path.split_last() else {
+            return;
+        };
+        let Some(list) = list_mut(steps, rest) else {
+            return;
+        };
+        let next_idx = last + 1;
+        if next_idx >= list.len() {
+            return;
+        }
+        if !matches!(list.get(next_idx), Some(SpecStep::Repeat { .. })) {
+            return;
+        }
+        let me = list.remove(last);
+        // The following Repeat's index shifted left by 1 after the removal.
+        if let Some(SpecStep::Repeat { children, .. }) = list.get_mut(next_idx - 1) {
+            children.insert(0, me);
         }
     });
 }
@@ -412,9 +475,33 @@ fn render_repeat_row(steps: RwSignal<Vec<SpecStep>>, path: Vec<usize>) -> AnyVie
 fn row_controls(steps: RwSignal<Vec<SpecStep>>, path: Vec<usize>) -> AnyView {
     let up_path = path.clone();
     let down_path = path.clone();
-    let del_path = path;
+    let del_path = path.clone();
+    let fold_prev_path = path.clone();
+    let fold_next_path = path.clone();
+
+    // Reactive sibling-kind checks for the fold buttons — read the parent
+    // list each time so the visibility flips when siblings are reordered.
+    let prev_repeat_path = path.clone();
+    let next_repeat_path = path;
+    let prev_is_repeat = move || sibling_is_repeat(steps, &prev_repeat_path, -1);
+    let next_is_repeat = move || sibling_is_repeat(steps, &next_repeat_path, 1);
+
     view! {
         <div class="step-controls">
+            <button
+                type="button"
+                class="fold"
+                title="Fold into previous repeat (becomes its last child)"
+                class:hidden=move || !prev_is_repeat()
+                on:click=move |_| fold_into_prev(steps, fold_prev_path.clone())
+            >"⇧↻"</button>
+            <button
+                type="button"
+                class="fold"
+                title="Fold into next repeat (becomes its first child)"
+                class:hidden=move || !next_is_repeat()
+                on:click=move |_| fold_into_next(steps, fold_next_path.clone())
+            >"↻⇩"</button>
             <button
                 type="button"
                 title="Move up"
@@ -433,6 +520,27 @@ fn row_controls(steps: RwSignal<Vec<SpecStep>>, path: Vec<usize>) -> AnyView {
         </div>
     }
     .into_any()
+}
+
+fn sibling_is_repeat(
+    steps: RwSignal<Vec<SpecStep>>,
+    path: &[usize],
+    delta: i32,
+) -> bool {
+    let Some((&last, rest)) = path.split_last() else {
+        return false;
+    };
+    let target_idx = last as i32 + delta;
+    if target_idx < 0 {
+        return false;
+    }
+    let target_idx = target_idx as usize;
+    steps.with(|s| {
+        list_at(s, rest)
+            .and_then(|list| list.get(target_idx))
+            .map(|sib| matches!(sib, SpecStep::Repeat { .. }))
+            .unwrap_or(false)
+    })
 }
 
 fn render_add_toolbar(steps: RwSignal<Vec<SpecStep>>, parent_path: Vec<usize>) -> AnyView {

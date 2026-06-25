@@ -179,10 +179,13 @@ pub fn WorkoutProfile(workout: Workout, ftp_w: u16) -> impl IntoView {
         })
         .collect_view();
 
+    let hovered = RwSignal::new(None::<String>);
+
     let rects = bars
         .into_iter()
         .map(|b| {
             let y = VBOX_H - b.height_pct;
+            let title_enter = b.title.clone();
             view! {
                 <rect
                     x=b.x_pct.to_string()
@@ -190,9 +193,9 @@ pub fn WorkoutProfile(workout: Workout, ftp_w: u16) -> impl IntoView {
                     width=b.width_pct.to_string()
                     height=b.height_pct.to_string()
                     fill=b.color
-                >
-                    <title>{b.title}</title>
-                </rect>
+                    on:mouseenter=move |_| hovered.set(Some(title_enter.clone()))
+                    on:mouseleave=move |_| hovered.set(None)
+                />
             }
         })
         .collect_view();
@@ -209,14 +212,18 @@ pub fn WorkoutProfile(workout: Workout, ftp_w: u16) -> impl IntoView {
                 {reference_lines}
                 {rects}
             </svg>
+            <p class="profile-hover" aria-live="polite">
+                {move || hovered.get().unwrap_or_else(||
+                    "Hover a bar for step details.".to_string())}
+            </p>
             <div class="profile-legend">
-                <span class="z z1">"Z1"</span>
-                <span class="z z2">"Z2"</span>
-                <span class="z z3">"Z3"</span>
-                <span class="z z4">"Z4"</span>
-                <span class="z z5">"Z5"</span>
-                <span class="z z6">"Z6"</span>
-                <span class="z z7">"Z7"</span>
+                <span class="z z1">"Z1 <55%"</span>
+                <span class="z z2">"Z2 55–75%"</span>
+                <span class="z z3">"Z3 76–90%"</span>
+                <span class="z z4">"Z4 91–105%"</span>
+                <span class="z z5">"Z5 106–120%"</span>
+                <span class="z z6">"Z6 121–150%"</span>
+                <span class="z z7">"Z7 >150%"</span>
             </div>
         </section>
     }

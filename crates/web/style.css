@@ -144,7 +144,20 @@ input:focus-visible {
 }
 
 .profile-chart rect {
-  cursor: help;
+  cursor: pointer;
+  transition: opacity 0.1s ease;
+}
+
+.profile-chart rect:hover {
+  opacity: 0.75;
+}
+
+.profile-hover {
+  margin: 0.35rem 0 0;
+  font-size: 0.85rem;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  min-height: 1.3em;
 }
 
 .profile-legend {
@@ -511,6 +524,17 @@ button.ghost:focus-visible {
 .step-controls button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+.step-controls button.fold {
+  width: auto;
+  padding: 0 0.45rem;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+}
+
+.step-controls button.hidden {
+  display: none;
 }
 
 .add-step-toolbar {
