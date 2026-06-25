@@ -9,7 +9,9 @@ use workout_core::convert::ConversionReport;
 use workout_core::workout::write::write_workout;
 use workout_core::workout::Workout;
 
-use crate::components::{load_profile, CreateWorkout, ProfileForm, ResultsTable};
+use crate::components::{
+    load_profile, CreateWorkout, ProfileForm, ResultsTable, WorkoutProfile,
+};
 use crate::integration::{fit_now, read_file_bytes, run_pipeline, trigger_download};
 
 /// Outcome of a successful conversion, kept in app state.
@@ -158,7 +160,12 @@ fn ConvertView(profile: RwSignal<workout_core::athlete::AthleteProfile>) -> impl
             conversion
                 .get()
                 .map(|conv| {
+                    let ftp_w = profile.get().ftp_w;
                     view! {
+                        <WorkoutProfile
+                            workout=conv.original.clone()
+                            ftp_w=ftp_w
+                        />
                         <ResultsTable
                             original=conv.original.clone()
                             report=conv.report.clone()

@@ -25,7 +25,7 @@ use workout_core::convert::convert_workout;
 use workout_core::workout::write::write_workout;
 use workout_core::workout::Workout;
 
-use crate::components::{ResultsTable, StepListEditor};
+use crate::components::{ResultsTable, StepListEditor, WorkoutProfile};
 use crate::integration::{fit_now, trigger_download};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -243,7 +243,11 @@ pub fn CreateWorkout(profile: RwSignal<AthleteProfile>) -> impl IntoView {
     let preview = move || {
         generated.get().ok().map(|original| {
             let report = convert_workout(&original, &profile.get().anchored_model());
-            view! { <ResultsTable original=original report=report /> }
+            let ftp_w = profile.get().ftp_w;
+            view! {
+                <WorkoutProfile workout=original.clone() ftp_w=ftp_w />
+                <ResultsTable original=original report=report />
+            }
         })
     };
 

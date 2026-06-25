@@ -127,6 +127,57 @@ input:focus-visible {
   margin: 0 0 1.5rem;
 }
 
+/* --- Workout profile chart --- */
+.profile {
+  margin: 0 0 1.25rem;
+}
+
+.profile-chart {
+  width: 100%;
+  height: 130px;
+  display: block;
+  border: 1px solid var(--border);
+  border-radius: 0.5rem;
+  background: var(--surface);
+  padding: 0;
+  overflow: visible;
+}
+
+.profile-chart rect {
+  cursor: help;
+}
+
+.profile-legend {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  margin-top: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.profile-legend .z {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.profile-legend .z::before {
+  content: "";
+  display: inline-block;
+  width: 0.7rem;
+  height: 0.7rem;
+  border-radius: 0.15rem;
+}
+
+.profile-legend .z1::before { background: #9ca3af; }
+.profile-legend .z2::before { background: #3b82f6; }
+.profile-legend .z3::before { background: #22c55e; }
+.profile-legend .z4::before { background: #eab308; }
+.profile-legend .z5::before { background: #f97316; }
+.profile-legend .z6::before { background: #ef4444; }
+.profile-legend .z7::before { background: #a855f7; }
+
 /* --- Results --- */
 .results {
   margin: 0 0 1.5rem;
