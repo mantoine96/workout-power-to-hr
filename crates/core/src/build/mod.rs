@@ -10,7 +10,10 @@ pub mod spec;
 pub mod templates;
 
 pub use builder::{PowerSpec, WorkoutBuilder};
-pub use spec::{compile_spec, parse_duration_str, parse_power_str, Spec, SpecError, SpecStep};
+pub use spec::{
+    compile_spec, parse_duration_str, parse_power_str, Spec, SpecError, SpecSport, SpecStep,
+};
 pub use templates::{
-    ronnestad, sweet_spot, threshold, vo2max, IntervalParams, RonnestadParams, WarmupCooldown,
+    ronnestad, ronnestad_spec, sweet_spot, sweet_spot_spec, threshold, threshold_spec, vo2max,
+    vo2max_spec, IntervalParams, RonnestadParams, WarmupCooldown,
 };

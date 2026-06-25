@@ -2,12 +2,17 @@
 //!
 //! Each template returns a fully-built [`Workout`] using power-as-% FTP
 //! targets, so the same Rønnestad spec works at any athlete's level.
+//!
+//! Templates emit a [`Spec`] under the hood and compile it via [`compile_spec`].
+//! This keeps `Spec` as the single source of truth for "what is a workout
+//! shape" — useful for the web step editor, which seeds itself from
+//! `*_spec(...)` and lets users edit the structure freely.
 
 use std::time::Duration as StdDuration;
 
 use crate::athlete::AthleteProfile;
-use crate::build::builder::{PowerSpec, WorkoutBuilder};
-use crate::workout::{Intensity, Sport, Workout};
+use crate::build::spec::{compile_spec, Spec, SpecSport, SpecStep};
+use crate::workout::Workout;
 
 /// Warmup & cooldown framing shared by every template.
 #[derive(Debug, Clone, Copy)]
@@ -67,45 +72,42 @@ impl Default for RonnestadParams {
     }
 }
 
-pub fn ronnestad(athlete: &AthleteProfile, p: RonnestadParams) -> Workout {
-    let mut b = WorkoutBuilder::new(athlete.ftp_w);
-    b.name(format!(
-        "Ronnestad {}/{}",
-        p.on_dur.as_secs(),
-        p.off_dur.as_secs()
-    ))
-    .sport(Sport::Cycling);
-
-    add_warmup(&mut b, &p.warmup_cooldown);
-
+/// Spec form of a Rønnestad session — handy for seeding the web step editor.
+pub fn ronnestad_spec(p: RonnestadParams) -> Spec {
+    let mut steps = Vec::new();
+    add_warmup_spec(&mut steps, &p.warmup_cooldown);
     for set in 0..p.sets {
-        b.repeat_block(p.reps, |b| {
-            b.steady(
-                p.on_dur,
-                PowerSpec::pct(p.on_pct),
-                Intensity::Interval,
-                Some("on"),
-            );
-            b.steady(
-                p.off_dur,
-                PowerSpec::pct(p.off_pct),
-                Intensity::Recovery,
-                Some("off"),
-            );
+        steps.push(SpecStep::Repeat {
+            times: p.reps,
+            children: vec![
+                steady_step(p.on_dur, p.on_pct, p.on_pct, "interval", "on"),
+                steady_step(p.off_dur, p.off_pct, p.off_pct, "recovery", "off"),
+            ],
         });
-
         if set + 1 < p.sets {
-            b.steady(
+            steps.push(steady_step(
                 p.set_rest_dur,
-                PowerSpec::pct(p.set_rest_pct),
-                Intensity::Rest,
-                Some("set rest"),
-            );
+                p.set_rest_pct,
+                p.set_rest_pct,
+                "rest",
+                "set rest",
+            ));
         }
     }
+    add_cooldown_spec(&mut steps, &p.warmup_cooldown);
+    Spec {
+        name: Some(format!(
+            "Ronnestad {}/{}",
+            p.on_dur.as_secs(),
+            p.off_dur.as_secs()
+        )),
+        sport: SpecSport::Cycling,
+        steps,
+    }
+}
 
-    add_cooldown(&mut b, &p.warmup_cooldown);
-    b.build()
+pub fn ronnestad(athlete: &AthleteProfile, p: RonnestadParams) -> Workout {
+    compile_spec(&ronnestad_spec(p), athlete).expect("template emits a valid spec")
 }
 
 /// Parameters shared by the "N × T at X% FTP, M rest" templates.
@@ -120,49 +122,46 @@ pub struct IntervalParams {
     pub warmup_cooldown: WarmupCooldown,
 }
 
-fn interval_block(
-    athlete: &AthleteProfile,
-    name: &str,
-    p: IntervalParams,
-    interval_intensity: Intensity,
-) -> Workout {
-    let mut b = WorkoutBuilder::new(athlete.ftp_w);
-    b.name(name).sport(Sport::Cycling);
-    add_warmup(&mut b, &p.warmup_cooldown);
-
+fn interval_spec(name: String, p: IntervalParams, interval_intensity: &'static str) -> Spec {
+    let mut steps = Vec::new();
+    add_warmup_spec(&mut steps, &p.warmup_cooldown);
     for rep in 0..p.reps {
-        b.steady(
+        steps.push(steady_step(
             p.interval_dur,
-            PowerSpec::pct_range(p.interval_low_pct, p.interval_high_pct),
+            p.interval_low_pct,
+            p.interval_high_pct,
             interval_intensity,
-            Some("interval"),
-        );
+            "interval",
+        ));
         if rep + 1 < p.reps {
-            b.steady(
+            steps.push(steady_step(
                 p.rest_dur,
-                PowerSpec::pct(p.rest_pct),
-                Intensity::Rest,
-                Some("rest"),
-            );
+                p.rest_pct,
+                p.rest_pct,
+                "rest",
+                "rest",
+            ));
         }
     }
-
-    add_cooldown(&mut b, &p.warmup_cooldown);
-    b.build()
+    add_cooldown_spec(&mut steps, &p.warmup_cooldown);
+    Spec {
+        name: Some(name),
+        sport: SpecSport::Cycling,
+        steps,
+    }
 }
 
 /// Sweet-spot intervals. Defaults: 3 × 20min @ 88–93% FTP, 5min rest.
-pub fn sweet_spot(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
-    interval_block(
-        athlete,
-        &format!(
-            "Sweet spot {}x{}min",
-            p.reps,
-            p.interval_dur.as_secs() / 60
-        ),
+pub fn sweet_spot_spec(p: IntervalParams) -> Spec {
+    interval_spec(
+        format!("Sweet spot {}x{}min", p.reps, p.interval_dur.as_secs() / 60),
         p,
-        Intensity::Active,
+        "active",
     )
+}
+
+pub fn sweet_spot(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
+    compile_spec(&sweet_spot_spec(p), athlete).expect("template emits a valid spec")
 }
 
 pub fn sweet_spot_defaults() -> IntervalParams {
@@ -178,17 +177,16 @@ pub fn sweet_spot_defaults() -> IntervalParams {
 }
 
 /// Threshold intervals. Defaults: 4 × 8min @ 95–100% FTP, 4min rest.
-pub fn threshold(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
-    interval_block(
-        athlete,
-        &format!(
-            "Threshold {}x{}min",
-            p.reps,
-            p.interval_dur.as_secs() / 60
-        ),
+pub fn threshold_spec(p: IntervalParams) -> Spec {
+    interval_spec(
+        format!("Threshold {}x{}min", p.reps, p.interval_dur.as_secs() / 60),
         p,
-        Intensity::Active,
+        "active",
     )
+}
+
+pub fn threshold(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
+    compile_spec(&threshold_spec(p), athlete).expect("template emits a valid spec")
 }
 
 pub fn threshold_defaults() -> IntervalParams {
@@ -204,17 +202,16 @@ pub fn threshold_defaults() -> IntervalParams {
 }
 
 /// VO2max intervals. Defaults: 5 × 5min @ 110–115% FTP, 5min rest.
-pub fn vo2max(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
-    interval_block(
-        athlete,
-        &format!(
-            "VO2max {}x{}min",
-            p.reps,
-            p.interval_dur.as_secs() / 60
-        ),
+pub fn vo2max_spec(p: IntervalParams) -> Spec {
+    interval_spec(
+        format!("VO2max {}x{}min", p.reps, p.interval_dur.as_secs() / 60),
         p,
-        Intensity::Interval,
+        "interval",
     )
+}
+
+pub fn vo2max(athlete: &AthleteProfile, p: IntervalParams) -> Workout {
+    compile_spec(&vo2max_spec(p), athlete).expect("template emits a valid spec")
 }
 
 pub fn vo2max_defaults() -> IntervalParams {
@@ -229,23 +226,59 @@ pub fn vo2max_defaults() -> IntervalParams {
     }
 }
 
-fn add_warmup(b: &mut WorkoutBuilder, wc: &WarmupCooldown) {
+fn add_warmup_spec(steps: &mut Vec<SpecStep>, wc: &WarmupCooldown) {
     if !wc.warmup_dur.is_zero() {
-        b.warmup(
-            wc.warmup_dur,
-            PowerSpec::pct(wc.warmup_from_pct),
-            PowerSpec::pct(wc.warmup_to_pct),
-        );
+        steps.push(SpecStep::Warmup {
+            duration: fmt_duration(wc.warmup_dur),
+            from: fmt_pct(wc.warmup_from_pct),
+            to: fmt_pct(wc.warmup_to_pct),
+        });
     }
 }
 
-fn add_cooldown(b: &mut WorkoutBuilder, wc: &WarmupCooldown) {
+fn add_cooldown_spec(steps: &mut Vec<SpecStep>, wc: &WarmupCooldown) {
     if !wc.cooldown_dur.is_zero() {
-        b.cooldown(
-            wc.cooldown_dur,
-            PowerSpec::pct(wc.cooldown_from_pct),
-            PowerSpec::pct(wc.cooldown_to_pct),
-        );
+        steps.push(SpecStep::Cooldown {
+            duration: fmt_duration(wc.cooldown_dur),
+            from: fmt_pct(wc.cooldown_from_pct),
+            to: fmt_pct(wc.cooldown_to_pct),
+        });
+    }
+}
+
+fn steady_step(dur: StdDuration, low_pct: f32, high_pct: f32, intensity: &str, name: &str) -> SpecStep {
+    SpecStep::Steady {
+        duration: fmt_duration(dur),
+        power: fmt_pct_range(low_pct, high_pct),
+        intensity: Some(intensity.to_string()),
+        name: Some(name.to_string()),
+    }
+}
+
+/// Format a duration in the most natural unit the spec parser accepts.
+pub(crate) fn fmt_duration(d: StdDuration) -> String {
+    let secs = d.as_secs();
+    if secs == 0 {
+        return "0s".into();
+    }
+    if secs.is_multiple_of(3600) {
+        return format!("{}h", secs / 3600);
+    }
+    if secs.is_multiple_of(60) {
+        return format!("{}min", secs / 60);
+    }
+    format!("{secs}s")
+}
+
+pub(crate) fn fmt_pct(p: f32) -> String {
+    format!("{p}%")
+}
+
+pub(crate) fn fmt_pct_range(low: f32, high: f32) -> String {
+    if (low - high).abs() < f32::EPSILON {
+        fmt_pct(low)
+    } else {
+        format!("{low}-{high}%")
     }
 }
 
@@ -253,7 +286,7 @@ fn add_cooldown(b: &mut WorkoutBuilder, wc: &WarmupCooldown) {
 mod tests {
     use super::*;
     use crate::build::builder::RAMP_SEGMENTS;
-    use crate::workout::Duration;
+    use crate::workout::{Duration, Intensity};
 
     fn athlete() -> AthleteProfile {
         AthleteProfile {
@@ -420,5 +453,30 @@ mod tests {
                 (x, y) => panic!("duration kind mismatch: {x:?} vs {y:?}"),
             }
         }
+    }
+
+    #[test]
+    fn ronnestad_spec_round_trips_through_compile() {
+        let p = RonnestadParams::default();
+        let direct = ronnestad(&athlete(), p);
+        let via_spec = compile_spec(&ronnestad_spec(p), &athlete()).unwrap();
+        assert_eq!(direct.name, via_spec.name);
+        assert_eq!(direct.sport, via_spec.sport);
+        assert_eq!(direct.steps.len(), via_spec.steps.len());
+        for (a, b) in direct.steps.iter().zip(via_spec.steps.iter()) {
+            assert_eq!(a.duration, b.duration);
+            assert_eq!(a.target, b.target);
+            assert_eq!(a.intensity, b.intensity);
+            assert_eq!(a.name, b.name);
+        }
+    }
+
+    #[test]
+    fn duration_formatter_picks_clean_units() {
+        assert_eq!(fmt_duration(StdDuration::from_secs(30)), "30s");
+        assert_eq!(fmt_duration(StdDuration::from_secs(300)), "5min");
+        assert_eq!(fmt_duration(StdDuration::from_secs(3600)), "1h");
+        assert_eq!(fmt_duration(StdDuration::from_secs(45)), "45s");
+        assert_eq!(fmt_duration(StdDuration::from_secs(0)), "0s");
     }
 }
