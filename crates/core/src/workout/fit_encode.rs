@@ -73,7 +73,11 @@ impl FieldValue {
                 let size = *size as usize;
                 // Copy at most size-1 bytes, leaving room for at least one NUL,
                 // then pad with NULs to the fixed field width.
-                let copy = bytes.len().min(size.saturating_sub(1));
+                let mut copy = bytes.len().min(size.saturating_sub(1));
+                // Never cut inside a multi-byte UTF-8 character.
+                while !text.is_char_boundary(copy) {
+                    copy -= 1;
+                }
                 out.extend_from_slice(&bytes[..copy]);
                 for _ in copy..size {
                     out.push(0);

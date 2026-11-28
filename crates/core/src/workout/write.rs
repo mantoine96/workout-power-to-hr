@@ -52,6 +52,8 @@ const HR_OFFSET: u32 = 100;
 
 // --- Maximum FIT string field width (including trailing NUL) ---
 const MAX_NAME_LEN: u8 = 16;
+// The workout name has its own, wider field so session titles stay readable.
+const MAX_WORKOUT_NAME_LEN: u8 = 64;
 
 /// Encode `workout` into FIT bytes suitable for a head unit.
 pub fn write_workout(workout: &Workout, time_created: u32) -> Result<Vec<u8>> {
@@ -93,7 +95,7 @@ fn workout_message(workout: &Workout) -> Message {
         ),
     ];
     if let Some(name) = &workout.name {
-        fields.push(Field::new(WORKOUT_WKT_NAME, string_field(name)));
+        fields.push(Field::new(WORKOUT_WKT_NAME, string_field(name, MAX_WORKOUT_NAME_LEN)));
     }
     Message::new(MESG_WORKOUT, fields)
 }
@@ -105,7 +107,7 @@ fn workout_step_message(index: u32, step: &WorkoutStep) -> Message {
     )];
 
     if let Some(name) = &step.name {
-        fields.push(Field::new(STEP_WKT_STEP_NAME, string_field(name)));
+        fields.push(Field::new(STEP_WKT_STEP_NAME, string_field(name, MAX_NAME_LEN)));
     }
 
     // Repeat steps are encoded differently from "normal" steps: the shared
@@ -144,11 +146,11 @@ fn workout_step_message(index: u32, step: &WorkoutStep) -> Message {
     Message::new(MESG_WORKOUT_STEP, fields)
 }
 
-/// Build a fixed-width string field (truncated/padded to [`MAX_NAME_LEN`]).
-fn string_field(text: &str) -> FieldValue {
+/// Build a fixed-width string field (truncated/padded to `size`).
+fn string_field(text: &str, size: u8) -> FieldValue {
     FieldValue::String {
         text: text.to_owned(),
-        size: MAX_NAME_LEN,
+        size,
     }
 }
 

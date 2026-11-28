@@ -134,3 +134,18 @@ fn other_sport_value_is_preserved() {
 
     assert_eq!(decoded, original);
 }
+
+#[test]
+fn long_workout_name_survives_but_step_names_truncate() {
+    let mut workout = sample_workout();
+    workout.name = Some("a".repeat(40));
+    workout.steps[0].name = Some("s".repeat(30));
+    workout.steps[1].name = Some("é".repeat(10)); // 20 bytes, cut must not split a char
+
+    let bytes = write_workout(&workout, TIME_CREATED).expect("write");
+    let decoded = read_workout(&bytes).expect("read");
+
+    assert_eq!(decoded.name, Some("a".repeat(40)));
+    assert_eq!(decoded.steps[0].name, Some("s".repeat(15)));
+    assert_eq!(decoded.steps[1].name, Some("é".repeat(7)));
+}
