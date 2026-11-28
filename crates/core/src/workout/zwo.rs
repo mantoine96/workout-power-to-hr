@@ -4,7 +4,7 @@
 //! so the caller supplies their FTP in watts and we materialise absolute-watt
 //! targets. Ramps (`Warmup`/`Cooldown`/`Ramp`) become a power *range*;
 //! `IntervalsT` is expanded into individual on/off steps; `FreeRide` has no
-//! target.
+//! target. [`write_zwo`] is the inverse.
 
 use roxmltree::{Document, Node};
 
@@ -143,4 +143,125 @@ fn parse_sport(s: &str) -> Sport {
         "run" => Sport::Running,
         _ => Sport::Other(0),
     }
+}
+
+/// Encode a workout as a Zwift `.zwo` document, expressing power as a fraction
+/// of `ftp_w` (watts).
+///
+/// Banded targets collapse to their midpoint, since Zwift has no power bands.
+pub fn write_zwo(workout: &Workout, ftp_w: u16) -> String {
+    let ftp = f64::from(ftp_w.max(1));
+    let mut blocks = String::new();
+    let steps = &workout.steps;
+
+    let mut i = 0;
+    while i < steps.len() {
+        // A repeat marker at `m` loops back to `i`: its body is steps[i..m].
+        let repeat = steps
+            .iter()
+            .enumerate()
+            .skip(i + 1)
+            .find_map(|(m, s)| match s.duration {
+                Duration::Repeat {
+                    from_step,
+                    repetitions,
+                } if from_step as usize == i => Some((m, repetitions)),
+                _ => None,
+            });
+        match repeat {
+            Some((m, repetitions)) => {
+                write_repeat(&mut blocks, &steps[i..m], repetitions, ftp);
+                i = m + 1;
+            }
+            None => {
+                write_step(&mut blocks, &steps[i], ftp);
+                i += 1;
+            }
+        }
+    }
+
+    let sport = match workout.sport {
+        Sport::Running => "run",
+        _ => "bike",
+    };
+    let name = workout.name.as_deref().map(escape_xml).unwrap_or_default();
+    format!(
+        "<workout_file>\n  <name>{name}</name>\n  <sportType>{sport}</sportType>\n  <workout>\n{blocks}  </workout>\n</workout_file>\n"
+    )
+}
+
+fn write_repeat(out: &mut String, body: &[WorkoutStep], repetitions: u32, ftp: f64) {
+    if let [WorkoutStep {
+        duration: Duration::Time(on_ms),
+        target: Target::Power(on_r),
+        ..
+    }, WorkoutStep {
+        duration: Duration::Time(off_ms),
+        target: Target::Power(off_r),
+        ..
+    }] = body
+    {
+        out.push_str(&format!(
+            "    <IntervalsT Repeat=\"{repetitions}\" OnDuration=\"{}\" OnPower=\"{}\" OffDuration=\"{}\" OffPower=\"{}\"/>\n",
+            seconds(*on_ms),
+            fraction(midpoint(*on_r), ftp),
+            seconds(*off_ms),
+            fraction(midpoint(*off_r), ftp),
+        ));
+        return;
+    }
+    for _ in 0..repetitions {
+        for step in body {
+            write_step(out, step, ftp);
+        }
+    }
+}
+
+fn write_step(out: &mut String, step: &WorkoutStep, ftp: f64) {
+    let secs = match step.duration {
+        Duration::Time(ms) => seconds(ms),
+        // Nested repeat markers are consumed by the caller; distance and open
+        // steps have no time to express.
+        Duration::Repeat { .. } => return,
+        Duration::Distance(_) | Duration::Open => 0,
+    };
+    match (step.target, step.intensity) {
+        (Target::Power(r), Intensity::Warmup) => out.push_str(&format!(
+            "    <Warmup Duration=\"{secs}\" PowerLow=\"{}\" PowerHigh=\"{}\"/>\n",
+            fraction(f64::from(r.low), ftp),
+            fraction(f64::from(r.high), ftp),
+        )),
+        // Cool-downs fall: Zwift reads PowerLow as the starting power.
+        (Target::Power(r), Intensity::Cooldown) => out.push_str(&format!(
+            "    <Cooldown Duration=\"{secs}\" PowerLow=\"{}\" PowerHigh=\"{}\"/>\n",
+            fraction(f64::from(r.high), ftp),
+            fraction(f64::from(r.low), ftp),
+        )),
+        (Target::Power(r), _) => out.push_str(&format!(
+            "    <SteadyState Duration=\"{secs}\" Power=\"{}\"/>\n",
+            fraction(midpoint(r), ftp),
+        )),
+        _ => out.push_str(&format!("    <FreeRide Duration=\"{secs}\"/>\n")),
+    }
+}
+
+fn midpoint(r: Range) -> f64 {
+    (f64::from(r.low) + f64::from(r.high)) / 2.0
+}
+
+fn seconds(ms: u32) -> u32 {
+    (f64::from(ms) / 1000.0).round() as u32
+}
+
+/// Watts as an FTP fraction with at most three decimals, no trailing zeros.
+fn fraction(watts: f64, ftp: f64) -> String {
+    let s = format!("{:.3}", watts / ftp);
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn escape_xml(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
